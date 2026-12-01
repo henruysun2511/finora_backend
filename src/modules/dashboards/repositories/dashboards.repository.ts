@@ -1,12 +1,13 @@
 import { Injectable } from '@nestjs/common';
 import { DataSource } from 'typeorm';
+import { WalletMemberStatus } from '../../../common/enums/wallet-member-role.enum';
 
 @Injectable()
 export class DashboardRepository {
   constructor(private readonly dataSource: DataSource) {}
 
   private readonly userWalletCondition =
-    '(w.owner_id = :userId OR EXISTS (SELECT 1 FROM wallet_members wm WHERE wm.wallet_id = w.id AND wm.user_id = :userId AND wm.status = \'ACCEPTED\' AND wm.deleted_at IS NULL))';
+    `(w.owner_id = :userId OR EXISTS (SELECT 1 FROM wallet_members wm WHERE wm.wallet_id = w.id AND wm.user_id = :userId AND wm.status = '${WalletMemberStatus.ACCEPTED}' AND wm.deleted_at IS NULL))`;
 
   private applyUserWalletFilter(query: any, userId: string, walletId?: string) {
     query
@@ -455,7 +456,7 @@ export class DashboardRepository {
        SELECT u.id AS "userId", u.full_name AS "fullName", u.avatar
        FROM wallet_members wm
        INNER JOIN users u ON u.id = wm.user_id
-       WHERE wm.wallet_id = $1 AND wm.status = 'ACCEPTED' AND wm.deleted_at IS NULL`,
+       WHERE wm.wallet_id = $1 AND wm.status = '${WalletMemberStatus.ACCEPTED}' AND wm.deleted_at IS NULL`,
       [walletId],
     );
   }
