@@ -5,11 +5,14 @@ import { DataSource } from 'typeorm';
 export class DashboardRepository {
   constructor(private readonly dataSource: DataSource) {}
 
+  private readonly userWalletCondition =
+    '(w.owner_id = :userId OR EXISTS (SELECT 1 FROM wallet_members wm WHERE wm.wallet_id = w.id AND wm.user_id = :userId AND wm.status = \'ACCEPTED\' AND wm.deleted_at IS NULL))';
+
   private applyUserWalletFilter(query: any, userId: string, walletId?: string) {
     query
       .innerJoin('accounts', 'acc', 'tx.account_id = acc.id')
       .innerJoin('wallets', 'w', 'acc.wallet_id = w.id')
-      .where('w.owner_id = :userId', { userId });
+      .where(this.userWalletCondition, { userId });
 
     if (walletId) {
       query.andWhere('acc.wallet_id = :walletId', { walletId });
@@ -24,7 +27,7 @@ export class DashboardRepository {
       .select('COALESCE(SUM(acc.balance), 0)', 'totalBalance')
       .from('accounts', 'acc')
       .innerJoin('wallets', 'w', 'acc.wallet_id = w.id')
-      .where('w.owner_id = :userId', { userId })
+      .where(this.userWalletCondition, { userId })
       .andWhere('acc.deleted_at IS NULL')
       .andWhere('acc.is_archived = false');
 
@@ -44,10 +47,10 @@ export class DashboardRepository {
       .from('transactions', 'tx')
       .innerJoin('accounts', 'acc', 'tx.account_id = acc.id')
       .innerJoin('wallets', 'w', 'acc.wallet_id = w.id')
-      .where('w.owner_id = :userId', { userId })
+      .where(this.userWalletCondition, { userId })
       .andWhere("tx.status = 'CONFIRMED'")
       .andWhere('tx.exclude_from_report = false')
-      .andWhere("TO_CHAR(tx.transaction_date, 'YYYY-MM') = :monthStr", { monthStr })
+      .andWhere("TO_CHAR(tx.transaction_date AT TIME ZONE 'Asia/Ho_Chi_Minh', 'YYYY-MM') = :monthStr", { monthStr })
       .andWhere('tx.deleted_at IS NULL');
 
     if (walletId) {
@@ -71,7 +74,7 @@ export class DashboardRepository {
       .addSelect('false', 'isExcludedFromNetWorth')
       .from('accounts', 'acc')
       .innerJoin('wallets', 'w', 'acc.wallet_id = w.id')
-      .where('w.owner_id = :userId', { userId })
+      .where(this.userWalletCondition, { userId })
       .andWhere('acc.deleted_at IS NULL')
       .andWhere('acc.is_archived = false')
       .orderBy('acc.name', 'ASC');
@@ -89,7 +92,7 @@ export class DashboardRepository {
       .innerJoin('accounts', 'acc', 'tx.account_id = acc.id')
       .innerJoin('wallets', 'w', 'acc.wallet_id = w.id')
       .leftJoin('categories', 'cat', 'tx.category_id = cat.id')
-      .where('w.owner_id = :userId', { userId })
+      .where(this.userWalletCondition, { userId })
       .andWhere("tx.status = 'CONFIRMED'")
       .andWhere('tx.exclude_from_report = false')
       .andWhere('tx.deleted_at IS NULL')
@@ -122,10 +125,10 @@ export class DashboardRepository {
       .leftJoin(
         'transactions',
         'tx',
-        "tx.account_id = acc.id AND tx.category_id = b.category_id AND tx.type = 'EXPENSE' AND tx.status = 'CONFIRMED' AND tx.exclude_from_report = false AND tx.deleted_at IS NULL AND TO_CHAR(tx.transaction_date, 'YYYY-MM') = :month",
+        "tx.account_id = acc.id AND tx.category_id = b.category_id AND tx.type = 'EXPENSE' AND tx.status = 'CONFIRMED' AND tx.exclude_from_report = false AND tx.deleted_at IS NULL AND TO_CHAR(tx.transaction_date AT TIME ZONE 'Asia/Ho_Chi_Minh', 'YYYY-MM') = :month",
         { month },
       )
-      .where('w.owner_id = :userId', { userId })
+      .where(this.userWalletCondition, { userId })
       .andWhere('b.deleted_at IS NULL')
       .groupBy('b.id')
       .addGroupBy('cat.name')
@@ -142,7 +145,7 @@ export class DashboardRepository {
       .addSelect('rt.amount', 'amount')
       .from('recurring_transactions', 'rt')
       .innerJoin('wallets', 'w', 'rt.wallet_id = w.id')
-      .where('w.owner_id = :userId', { userId })
+      .where(this.userWalletCondition, { userId })
       .andWhere("rt.type = 'EXPENSE'")
       .andWhere('rt.is_paused = false')
       .andWhere('rt.deleted_at IS NULL')
@@ -175,7 +178,7 @@ export class DashboardRepository {
   ) {
     const validDateParts = ['day', 'week', 'month', 'year'];
     const safeDatePart = validDateParts.includes(datePart) ? datePart : 'week';
-    const dateExpr = `DATE_TRUNC('${safeDatePart}', tx.transaction_date)`;
+    const dateExpr = `DATE_TRUNC('${safeDatePart}', tx.transaction_date AT TIME ZONE 'Asia/Ho_Chi_Minh')`;
 
     const timelineQuery = this.dataSource
       .createQueryBuilder()
@@ -198,12 +201,12 @@ export class DashboardRepository {
       .orderBy(dateExpr, 'ASC')
       .getRawMany();
 
-    const dayOfWeekExpr = 'EXTRACT(ISODOW FROM tx.transaction_date)';
+    const dayOfWeekExpr = "EXTRACT(ISODOW FROM tx.transaction_date AT TIME ZONE 'Asia/Ho_Chi_Minh')";
     const heatmapQuery = this.dataSource
       .createQueryBuilder()
       .select(dayOfWeekExpr, 'dayOfWeek')
       .addSelect(
-        'COALESCE(SUM(tx.amount) / NULLIF(COUNT(DISTINCT DATE(tx.transaction_date)), 0), 0)',
+        'COALESCE(SUM(tx.amount) / NULLIF(COUNT(DISTINCT DATE(tx.transaction_date AT TIME ZONE \'Asia/Ho_Chi_Minh\')), 0), 0)',
         'averageExpense',
       )
       .from('transactions', 'tx');
@@ -215,7 +218,7 @@ export class DashboardRepository {
       .getRawMany();
 
     const distributionCase =
-      "CASE WHEN EXTRACT(HOUR FROM tx.transaction_date) >= 6 AND EXTRACT(HOUR FROM tx.transaction_date) < 11 THEN 'morning' WHEN EXTRACT(HOUR FROM tx.transaction_date) >= 11 AND EXTRACT(HOUR FROM tx.transaction_date) < 14 THEN 'lunch' WHEN EXTRACT(HOUR FROM tx.transaction_date) >= 14 AND EXTRACT(HOUR FROM tx.transaction_date) < 18 THEN 'afternoon' ELSE 'evening' END";
+      "CASE WHEN EXTRACT(HOUR FROM tx.transaction_date AT TIME ZONE 'Asia/Ho_Chi_Minh') >= 6 AND EXTRACT(HOUR FROM tx.transaction_date AT TIME ZONE 'Asia/Ho_Chi_Minh') < 11 THEN 'morning' WHEN EXTRACT(HOUR FROM tx.transaction_date AT TIME ZONE 'Asia/Ho_Chi_Minh') >= 11 AND EXTRACT(HOUR FROM tx.transaction_date AT TIME ZONE 'Asia/Ho_Chi_Minh') < 14 THEN 'lunch' WHEN EXTRACT(HOUR FROM tx.transaction_date AT TIME ZONE 'Asia/Ho_Chi_Minh') >= 14 AND EXTRACT(HOUR FROM tx.transaction_date AT TIME ZONE 'Asia/Ho_Chi_Minh') < 18 THEN 'afternoon' ELSE 'evening' END";
     const distributionQuery = this.dataSource
       .createQueryBuilder()
       .select(distributionCase, 'period')
@@ -248,12 +251,12 @@ export class DashboardRepository {
       .innerJoin('accounts', 'acc', 'tx.account_id = acc.id')
       .innerJoin('wallets', 'w', 'acc.wallet_id = w.id')
       .innerJoin('categories', 'cat', 'tx.category_id = cat.id')
-      .where('w.owner_id = :userId', { userId })
+      .where(this.userWalletCondition, { userId })
       .andWhere('tx.type = :type', { type })
       .andWhere("tx.status = 'CONFIRMED'")
       .andWhere('tx.exclude_from_report = false')
       .andWhere('tx.deleted_at IS NULL')
-      .andWhere("TO_CHAR(tx.transaction_date, 'YYYY-MM') = :month", { month })
+      .andWhere("TO_CHAR(tx.transaction_date AT TIME ZONE 'Asia/Ho_Chi_Minh', 'YYYY-MM') = :month", { month })
       .groupBy('cat.id')
       .addGroupBy('cat.name')
       .addGroupBy('cat.icon')
@@ -276,12 +279,12 @@ export class DashboardRepository {
       .innerJoin('accounts', 'acc', 'tx.account_id = acc.id')
       .innerJoin('wallets', 'w', 'acc.wallet_id = w.id')
       .leftJoin('categories', 'cat', 'tx.category_id = cat.id')
-      .where('w.owner_id = :userId', { userId })
+      .where(this.userWalletCondition, { userId })
       .andWhere("tx.type = 'EXPENSE'")
       .andWhere("tx.status = 'CONFIRMED'")
       .andWhere('tx.exclude_from_report = false')
       .andWhere('tx.deleted_at IS NULL')
-      .andWhere("TO_CHAR(tx.transaction_date, 'YYYY-MM') = :month", { month })
+      .andWhere("TO_CHAR(tx.transaction_date AT TIME ZONE 'Asia/Ho_Chi_Minh', 'YYYY-MM') = :month", { month })
       .orderBy('tx.amount', 'DESC')
       .limit(5);
 
@@ -321,7 +324,7 @@ export class DashboardRepository {
         "tx.account_id = acc.id AND tx.category_id = b.category_id AND tx.type = 'EXPENSE' AND tx.status = 'CONFIRMED' AND tx.exclude_from_report = false AND tx.deleted_at IS NULL AND tx.transaction_date >= :startDate AND tx.transaction_date < :endDate",
         { startDate, endDate },
       )
-      .where('w.owner_id = :userId', { userId })
+      .where(this.userWalletCondition, { userId })
       .andWhere('b.deleted_at IS NULL')
       .groupBy('b.id')
       .addGroupBy('cat.name')
@@ -348,7 +351,7 @@ export class DashboardRepository {
       .from('loans', 'l')
       .innerJoin('wallets', 'w', 'l.wallet_id = w.id')
       .leftJoin('loan_payments', 'lp', 'lp.loan_id = l.id AND lp.deleted_at IS NULL')
-      .where('w.owner_id = :userId', { userId })
+      .where(this.userWalletCondition, { userId })
       .andWhere("l.status = 'ACTIVE'")
       .andWhere('l.deleted_at IS NULL')
       .groupBy('l.id')
@@ -367,19 +370,20 @@ export class DashboardRepository {
   async getCalendarData(userId: string, walletId: string | undefined, month: string) {
     const transactionQuery = this.dataSource
       .createQueryBuilder()
-      .select("TO_CHAR(tx.transaction_date, 'YYYY-MM-DD')", 'date')
+      .select("TO_CHAR(tx.transaction_date AT TIME ZONE 'Asia/Ho_Chi_Minh', 'YYYY-MM-DD')", 'date')
       .addSelect("SUM(CASE WHEN tx.type = 'INCOME' THEN tx.amount ELSE 0 END)", 'totalIncome')
       .addSelect("SUM(CASE WHEN tx.type = 'EXPENSE' THEN tx.amount ELSE 0 END)", 'totalExpense')
       .addSelect('COUNT(tx.id)', 'transactionCount')
-      .addSelect('MAX(tx.photo_url)', 'highlightPhotoUrl')
-      .from('transactions', 'tx');
+      .addSelect('MAX(COALESCE(tx.photo_url, r.image_url))', 'highlightPhotoUrl')
+      .from('transactions', 'tx')
+      .leftJoin('receipts', 'r', 'tx.receipt_id = r.id');
     this.applyUserWalletFilter(transactionQuery, userId, walletId);
     const days = await transactionQuery
       .andWhere("tx.status = 'CONFIRMED'")
       .andWhere('tx.exclude_from_report = false')
       .andWhere('tx.deleted_at IS NULL')
-      .andWhere("TO_CHAR(tx.transaction_date, 'YYYY-MM') = :month", { month })
-      .groupBy("TO_CHAR(tx.transaction_date, 'YYYY-MM-DD')")
+      .andWhere("TO_CHAR(tx.transaction_date AT TIME ZONE 'Asia/Ho_Chi_Minh', 'YYYY-MM') = :month", { month })
+      .groupBy("TO_CHAR(tx.transaction_date AT TIME ZONE 'Asia/Ho_Chi_Minh', 'YYYY-MM-DD')")
       .orderBy('date', 'ASC')
       .getRawMany();
 
@@ -392,7 +396,7 @@ export class DashboardRepository {
       .addSelect('rt.frequency', 'frequency')
       .from('recurring_transactions', 'rt')
       .innerJoin('wallets', 'w', 'rt.wallet_id = w.id')
-      .where('w.owner_id = :userId', { userId })
+      .where(this.userWalletCondition, { userId })
       .andWhere("rt.type = 'EXPENSE'")
       .andWhere('rt.is_paused = false')
       .andWhere('rt.deleted_at IS NULL')
@@ -406,7 +410,7 @@ export class DashboardRepository {
       .select('COALESCE(SUM(acc.balance), 0)', 'balance')
       .from('accounts', 'acc')
       .innerJoin('wallets', 'w', 'acc.wallet_id = w.id')
-      .where('w.owner_id = :userId', { userId })
+      .where(this.userWalletCondition, { userId })
       .andWhere('acc.is_archived = false')
       .andWhere('acc.deleted_at IS NULL');
     if (walletId) accountBalance.andWhere('w.id = :walletId', { walletId });
@@ -558,9 +562,13 @@ export class DashboardRepository {
       .addSelect('tx.amount', 'amount')
       .addSelect('tx.type', 'type')
       .addSelect('COALESCE(cat.name, :defaultCat)', 'categoryName')
+      .addSelect('cat.icon', 'categoryIcon')
+      .addSelect('COALESCE(tx.photo_url, r.image_url)', 'photoUrl')
       .addSelect("TO_CHAR(tx.transaction_date AT TIME ZONE 'Asia/Ho_Chi_Minh', 'YYYY-MM-DD')", 'date')
+      .addSelect('tx.transaction_date', 'transactionDate')
       .from('transactions', 'tx')
-      .leftJoin('categories', 'cat', 'tx.category_id = cat.id');
+      .leftJoin('categories', 'cat', 'tx.category_id = cat.id')
+      .leftJoin('receipts', 'r', 'tx.receipt_id = r.id');
 
     this.applyUserWalletFilter(query, userId, walletId);
     query
@@ -578,7 +586,10 @@ export class DashboardRepository {
       amount: Number(r.amount || 0),
       type: r.type,
       categoryName: r.categoryName,
+      categoryIcon: r.categoryIcon,
+      photoUrl: r.photoUrl,
       date: r.date,
+      transactionDate: r.transactionDate,
     }));
   }
 }

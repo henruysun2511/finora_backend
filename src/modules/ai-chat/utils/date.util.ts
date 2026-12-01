@@ -191,7 +191,7 @@ export function resolveRange(
       return {
         range: TimeRange.THIS_MONTH,
         from,
-        to: today,
+        to: endOfMonth(today),
         label: 'tháng này',
         previous: {
           from: startOfMonth(prevMonth),

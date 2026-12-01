@@ -18,6 +18,11 @@
     "seed:mascot": "ts-node src/database/seeds/run-mascot-seed.ts",
     "seed:admin": "ts-node src/database/seeds/admin-domain-data.seed.ts",
     "seed:roles": "ts-node src/database/seeds/default-roles-permissions.seed.ts",
+    "seed:eval": "ts-node scripts/eval/seed-eval-data.ts",
+    "eval": "ts-node scripts/eval/run-eval.ts",
+    "eval:safety": "ts-node scripts/eval/run-safety.ts",
+    "eval:report": "ts-node scripts/eval/build-report.ts",
+    "eval:evidence": "ts-node scripts/eval/export-evidence.ts",
     "test": "jest --maxWorkers=2",
     "test:watch": "jest --watch",
     "test:cov": "jest --coverage --maxWorkers=2 --forceExit"

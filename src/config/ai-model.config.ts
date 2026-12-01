@@ -8,6 +8,8 @@ export interface AiModelConfig {
   categoryThreshold: number;
   sttMinConfidence: number;
   textGenEnabled: boolean;
+  metricsEnabled: boolean;
+  metricsDir: string;
   timeouts: {
     nlpMs: number;
     generateMs: number;
@@ -59,6 +61,9 @@ export function getAiModelConfig(): AiModelConfig {
     ),
     textGenEnabled:
       (process.env.AI_TEXT_GEN_ENABLED || 'false').toLowerCase() === 'true',
+    metricsEnabled:
+      (process.env.AI_METRICS_ENABLED || 'false').toLowerCase() === 'true',
+    metricsDir: (process.env.AI_METRICS_DIR || './metrics').trim(),
     timeouts: {
       nlpMs: parseNumber(
         'AI_NLP_TIMEOUT_MS',

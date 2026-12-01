@@ -3,6 +3,7 @@ import {
   HttpException,
   Injectable,
   Logger,
+  Optional,
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { TransactionType } from '../../common/enums/transaction-type.enum';
@@ -71,6 +72,7 @@ import { OcrService } from './services/ocr.service';
 import { QueryPlannerService } from './services/query-planner.service';
 import { SpeechToTextService } from './services/speech-to-text.service';
 import { TransactionDraftService } from './services/transaction-draft.service';
+import { AiMetricsService } from './services/ai-metrics.service';
 import {
   isoToTransactionDate,
   isValidIsoDate,
@@ -113,6 +115,7 @@ export class AiChatService {
     private readonly ocr: OcrService,
     private readonly rateLimiter: ChatRateLimiter,
     private readonly settingsService: SettingsService,
+    @Optional() private readonly aiMetrics?: AiMetricsService,
   ) {}
 
   // ═══════════════════════════════════════════════════════════════════════════
@@ -232,15 +235,17 @@ export class AiChatService {
           ocrTextPreview: truncate(ocr.text, 500),
         },
       },
-      (mascot) =>
-        this.handleAddTransaction({
+      (mascot) => {
+        this.aiMetrics?.recordBranch('receipt_scan', false);
+        return this.handleAddTransaction({
           userId,
           walletId: dto.walletId,
           mascot,
           source: TransactionSource.RECEIPT_SCAN,
           imageUrl,
           input: { kind: 'receipt', ocrText: ocr.text },
-        }),
+        });
+      },
     );
   }
 
@@ -265,12 +270,19 @@ export class AiChatService {
           ? { intent: p.intentOverride, confidence: 1, source: 'override' }
           : await this.intentClassifier.classify(p.text);
 
+        this.aiMetrics?.recordIntent(
+          intent.intent,
+          intent.source,
+          intent.confidence,
+        );
+
         this.logger.debug(
           `intent=${intent.intent} conf=${intent.confidence.toFixed(2)} via=${intent.source}`,
         );
 
         switch (intent.intent) {
           case AiIntent.ADD_TRANSACTION:
+            this.aiMetrics?.recordBranch('add_transaction', false);
             return this.handleAddTransaction({
               userId: p.userId,
               walletId: p.walletId,
@@ -279,6 +291,7 @@ export class AiChatService {
               input: { kind: 'text', text: p.text },
             });
           case AiIntent.QUERY_SPENDING:
+            this.aiMetrics?.recordBranch('query_spending', false);
             return this.handleQuery(
               p.userId,
               p.walletId,
@@ -288,6 +301,7 @@ export class AiChatService {
               systemPrompt,
             );
           case AiIntent.OUT_OF_SCOPE: {
+            this.aiMetrics?.recordBranch('out_of_scope', false);
             const [history, financialContext, aiConfig] = await Promise.all([
               this.loadRecentHistory(p.userId, p.walletId),
               this.loadFinancialContext(p.userId, p.walletId),
@@ -310,6 +324,7 @@ export class AiChatService {
             );
           }
           case AiIntent.CHITCHAT: {
+            this.aiMetrics?.recordBranch('chitchat', false);
             const key = this.intentClassifier.isAdviceRequest(p.text)
               ? 'advice'
               : 'chitchat';
@@ -335,6 +350,7 @@ export class AiChatService {
             );
           }
           default: {
+            this.aiMetrics?.recordBranch('unclear', false);
             const [history, financialContext] = await Promise.all([
               this.loadRecentHistory(p.userId, p.walletId),
               this.loadFinancialContext(p.userId, p.walletId),
@@ -385,6 +401,7 @@ export class AiChatService {
         `Lỗi xử lý tin nhắn AI: ${(err as Error)?.message}`,
         (err as Error)?.stack,
       );
+      this.aiMetrics?.recordBranch('error_fallback', true);
       try {
         return await this.replyText(
           p.userId,
