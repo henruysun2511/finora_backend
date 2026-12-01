@@ -96,6 +96,17 @@ async function seedAdminDomainData() {
         );
       }
 
+      // Gán vai trò USER mặc định nếu bạn bè chưa có role (để có đầy đủ quyền như SPLIT_EXPENSES_UPDATE)
+      await queryRunner.query(
+        `INSERT INTO "user_roles" (id, user_id, role_id)
+         SELECT uuid_generate_v4(), $1, r.id
+         FROM "roles" r
+         WHERE r.code = 'USER'
+           AND NOT EXISTS (SELECT 1 FROM "user_roles" ur WHERE ur.user_id = $1)
+         ON CONFLICT (user_id, role_id) DO NOTHING`,
+        [friend.id],
+      );
+
       // Tạo quan hệ bạn bè (Friendship) giữa Admin và các bạn bè
       await queryRunner.query(
         `INSERT INTO "friendships" (id, requester_id, addressee_id, status, responded_at)

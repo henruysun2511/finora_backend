@@ -361,11 +361,12 @@ export class SplitExpensesService {
           ? 'đã từ chối'
           : `đã đề xuất lại số tiền ${dto.proposedAmount?.toLocaleString('vi-VN')} VND`;
 
+    const senderName = participant.user?.fullName || 'Người tham gia';
     await this.sendNotificationSafe({
       userId: split.createdById,
       type: notifType,
       title: 'Phản hồi chia tiền bạn bè',
-      body: `Người tham gia ${actionText} cho phiên chia tiền.`,
+      body: `${senderName} ${actionText} cho phiên chia tiền.`,
       relatedEntityType: 'EXPENSE_SPLIT',
       relatedEntityId: split.id,
     });
