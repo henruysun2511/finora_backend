@@ -26,7 +26,7 @@ export class SpeechToTextService {
         '/stt',
         file,
         { language: 'vi' },
-        { timeoutMs: cfg.timeouts.sttMs, retries: 1 },
+        { timeoutMs: cfg.timeouts.sttMs, retries: 0 },
       );
     } catch (err) {
       this.logger.warn(`STT thất bại: ${(err as Error).message}`);

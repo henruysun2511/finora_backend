@@ -112,7 +112,7 @@ export class ModelGatewayService {
       }>(
         '/extract-transaction',
         { text, today },
-        { timeoutMs: 3500 },
+        { timeoutMs: 6000 },
       );
     } catch (err) {
       this.logger.warn(`Lỗi AI extract-transaction: ${(err as Error).message}`);
@@ -222,7 +222,7 @@ export class ModelGatewayService {
       }>(
         '/plan-query',
         { text, categories, today },
-        { timeoutMs: 4500 },
+        { timeoutMs: 6000 },
       );
     } catch (err) {
       this.logger.warn(`Lỗi AI plan-query: ${(err as Error).message}`);

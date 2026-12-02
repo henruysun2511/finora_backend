@@ -177,21 +177,23 @@ export class AiChatService {
     await this.walletsService.getWalletById(dto.walletId, userId);
 
     if (isAudio) {
-      let audioUrl: string | null = null;
-      try {
-        const uploadRes = await this.cloudinaryService.uploadMedia(
-          file,
-          CLOUDINARY_CONSTANTS.FOLDERS.AUDIO,
-        );
-        audioUrl = uploadRes.secureUrl;
-      } catch (uploadErr) {
-        this.logger.warn(
-          `Không thể tải tệp âm thanh lên Cloudinary: ${(uploadErr as Error)?.message}`,
-        );
-      }
+      // Chạy song song upload Cloudinary và STT để tiết kiệm 1-3s độ trễ
+      const uploadPromise = this.cloudinaryService
+        .uploadMedia(file, CLOUDINARY_CONSTANTS.FOLDERS.AUDIO)
+        .then((res) => res.secureUrl)
+        .catch((uploadErr) => {
+          this.logger.warn(
+            `Không thể tải tệp âm thanh lên Cloudinary: ${(uploadErr as Error)?.message}`,
+          );
+          return null;
+        });
 
       // STT thất bại -> 422 trước khi lưu bất cứ thứ gì
-      const result = await this.stt.transcribe(file);
+      const [result, audioUrl] = await Promise.all([
+        this.stt.transcribe(file),
+        uploadPromise,
+      ]);
+
       return this.processText({
         userId,
         walletId: dto.walletId,
@@ -205,20 +207,22 @@ export class AiChatService {
       });
     }
 
-    let imageUrl: string | null = null;
-    try {
-      const uploadRes = await this.cloudinaryService.uploadMedia(
-        file,
-        CLOUDINARY_CONSTANTS.FOLDERS.RECEIPTS,
-      );
-      imageUrl = uploadRes.secureUrl;
-    } catch (uploadErr) {
-      this.logger.warn(
-        `Không thể tải ảnh hóa đơn lên Cloudinary: ${(uploadErr as Error)?.message}`,
-      );
-    }
+    // Chạy song song upload Cloudinary và OCR (+ parse JSON single-pass) để tiết kiệm 1-3s
+    const imageUploadPromise = this.cloudinaryService
+      .uploadMedia(file, CLOUDINARY_CONSTANTS.FOLDERS.RECEIPTS)
+      .then((res) => res.secureUrl)
+      .catch((uploadErr) => {
+        this.logger.warn(
+          `Không thể tải ảnh hóa đơn lên Cloudinary: ${(uploadErr as Error)?.message}`,
+        );
+        return null;
+      });
 
-    const ocr = await this.ocr.extractText(file);
+    const [ocr, imageUrl] = await Promise.all([
+      this.ocr.extractText(file),
+      imageUploadPromise,
+    ]);
+
     return this.runPipeline(
       {
         userId,
@@ -239,7 +243,11 @@ export class AiChatService {
           mascot,
           source: TransactionSource.RECEIPT_SCAN,
           imageUrl,
-          input: { kind: 'receipt', ocrText: ocr.text },
+          input: {
+            kind: 'receipt',
+            ocrText: ocr.text,
+            parsedReceipt: ocr.receipt ?? null,
+          },
         }),
     );
   }
@@ -419,7 +427,12 @@ export class AiChatService {
     source: TransactionSource;
     imageUrl?: string | null;
     input:
-      { kind: 'text'; text: string } | { kind: 'receipt'; ocrText: string };
+      | { kind: 'text'; text: string }
+      | {
+          kind: 'receipt';
+          ocrText: string;
+          parsedReceipt?: import('./services/ocr.service').ParsedReceiptData | null;
+        };
   }): Promise<ChatMessageResponseDto> {
     const { userId, walletId, mascot } = p;
     const { accounts, categories } = await this.loadWalletContext(
@@ -472,6 +485,7 @@ export class AiChatService {
     } else {
       const receiptRes = await this.draftService.fromReceipt({
         ocrText: p.input.ocrText,
+        parsedReceipt: p.input.parsedReceipt ?? null,
         source: p.source,
         accounts,
         categories,

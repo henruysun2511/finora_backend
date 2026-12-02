@@ -184,9 +184,10 @@ export class TransactionDraftService {
     return { ok: true, drafts: [single.draft] };
   }
 
-  /** Nhánh hóa đơn: Ưu tiên AI Service (Gemini) bóc tách có cấu trúc, fallback sang Regex nội bộ. */
+  /** Nhánh hóa đơn: Ưu tiên dùng kết quả receipt đã parse sẵn từ /ocr (single-pass), fallback sang /extract-receipt hoặc Regex nội bộ. */
   async fromReceipt(params: {
     ocrText: string;
+    parsedReceipt?: import('./ocr.service').ParsedReceiptData | null;
     source: string;
     accounts: WalletAccountLite[];
     categories: CategoryLite[];
@@ -196,52 +197,54 @@ export class TransactionDraftService {
     const nowDate = params.now ?? new Date();
     const todayStr = nowDate.toISOString().slice(0, 10);
 
-    if (this.gateway.isAvailable() && rawOcr.length > 5) {
+    let aiReceipt = params.parsedReceipt ?? null;
+    if (!aiReceipt && this.gateway.isAvailable() && rawOcr.length > 5) {
       try {
-        const aiReceipt = await this.gateway.extractReceipt(rawOcr, todayStr);
-        if (
-          aiReceipt &&
-          typeof aiReceipt.total_amount === 'number' &&
-          aiReceipt.total_amount > 0
-        ) {
-          const merchant = aiReceipt.merchant_name?.trim() || null;
-          const itemsList = Array.isArray(aiReceipt.items) ? aiReceipt.items : [];
-          const itemsSummary = itemsList.length
-            ? itemsList
-                .filter((it) => it && it.name)
-                .map((it) => `${it.name}${it.quantity ? ` x${it.quantity}` : ''}`)
-                .join(', ')
-            : null;
-
-          const extracted: ExtractedTransaction = {
-            amount: aiReceipt.total_amount,
-            candidateCount: 1,
-            type: TransactionType.EXPENSE,
-            name: merchant ? `Hóa đơn ${merchant}` : 'Hóa đơn',
-            date: aiReceipt.date || todayStr,
-            dateExplicit: Boolean(aiReceipt.date),
-            merchant,
-            locationName: merchant || aiReceipt.merchant_address || null,
-            note: itemsSummary ? `Chi tiết: ${itemsSummary}` : null,
-          };
-
-          return this.build(
-            extracted,
-            {
-              ...params,
-              text: `${merchant ?? ''} ${itemsSummary ?? ''} ${rawOcr.slice(0, 300)}`,
-            },
-            {
-              merchantName: merchant,
-              taxAmount: typeof aiReceipt.tax === 'number' ? aiReceipt.tax : null,
-              tipAmount: typeof aiReceipt.tip === 'number' ? aiReceipt.tip : null,
-              ocrRawData: aiReceipt,
-            },
-          );
-        }
+        aiReceipt = await this.gateway.extractReceipt(rawOcr, todayStr);
       } catch (err) {
-        // Fallback to regex below
+        aiReceipt = null;
       }
+    }
+
+    if (
+      aiReceipt &&
+      typeof aiReceipt.total_amount === 'number' &&
+      aiReceipt.total_amount > 0
+    ) {
+      const merchant = aiReceipt.merchant_name?.trim() || null;
+      const itemsList = Array.isArray(aiReceipt.items) ? aiReceipt.items : [];
+      const itemsSummary = itemsList.length
+        ? itemsList
+            .filter((it) => it && it.name)
+            .map((it) => `${it.name}${it.quantity ? ` x${it.quantity}` : ''}`)
+            .join(', ')
+        : null;
+
+      const extracted: ExtractedTransaction = {
+        amount: aiReceipt.total_amount,
+        candidateCount: 1,
+        type: TransactionType.EXPENSE,
+        name: merchant ? `Hóa đơn ${merchant}` : 'Hóa đơn',
+        date: aiReceipt.date || todayStr,
+        dateExplicit: Boolean(aiReceipt.date),
+        merchant,
+        locationName: merchant || aiReceipt.merchant_address || null,
+        note: itemsSummary ? `Chi tiết: ${itemsSummary}` : null,
+      };
+
+      return this.build(
+        extracted,
+        {
+          ...params,
+          text: `${merchant ?? ''} ${itemsSummary ?? ''} ${rawOcr.slice(0, 300)}`,
+        },
+        {
+          merchantName: merchant,
+          taxAmount: typeof aiReceipt.tax === 'number' ? aiReceipt.tax : null,
+          tipAmount: typeof aiReceipt.tip === 'number' ? aiReceipt.tip : null,
+          ocrRawData: aiReceipt,
+        },
+      );
     }
 
     const extracted = this.extractor.extractReceipt(params.ocrText, params.now);
