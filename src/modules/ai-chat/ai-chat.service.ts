@@ -252,7 +252,8 @@ export class AiChatService {
             ocrText: ocr.text,
             parsedReceipt: ocr.receipt ?? null,
           },
-        }),
+        });
+      },
     );
   }
 
