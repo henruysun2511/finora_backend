@@ -27,6 +27,8 @@ import { MascotContextService } from './services/mascot-context.service';
 import { MascotToneService } from './services/mascot-tone.service';
 import { ModelGatewayService } from './services/model-gateway.service';
 import { GeminiService } from './services/gemini.service';
+import { AiMetricsService } from './services/ai-metrics.service';
+import { AiMetricsInterceptor } from './interceptors/ai-metrics.interceptor';
 import { OcrService } from './services/ocr.service';
 import { QueryPlannerService } from './services/query-planner.service';
 import { SpeechToTextService } from './services/speech-to-text.service';
@@ -68,7 +70,9 @@ import { CloudinaryModule } from '../../infrastructures/cloudinary/cloudinary.mo
     MascotAdviceService,
     ChatRateLimiter,
     GeminiService,
+    AiMetricsService,
+    AiMetricsInterceptor,
   ],
-  exports: [AiChatService, CannedQueryRegistry, ModelGatewayService, GeminiService],
+  exports: [AiChatService, CannedQueryRegistry, ModelGatewayService, GeminiService, AiMetricsService],
 })
 export class AiChatModule {}

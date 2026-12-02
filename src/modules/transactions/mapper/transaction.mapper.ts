@@ -84,7 +84,7 @@ export class TransactionMapper {
       locationName: entity.locationName,
       latitude: entity.latitude,
       longitude: entity.longitude,
-      photoUrl: entity.photoUrl ?? null,
+      photoUrl: entity.photoUrl ?? entity.receipt?.imageUrl ?? null,
       photoType: entity.photoType ?? null,
       balanceAfter,
       transactionDate: entity.transactionDate,

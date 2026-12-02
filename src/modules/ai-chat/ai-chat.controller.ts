@@ -31,10 +31,12 @@ import { SendMessageDto } from './dto/request/send-message.dto';
 import { ChatMessageResponseDto } from './dto/response/chat-message-response.dto';
 import { PendingActionResponseDto } from './dto/response/pending-action-response.dto';
 import { UploadedMedia } from './interfaces/ai-chat.types';
+import { AiMetricsInterceptor } from './interceptors/ai-metrics.interceptor';
 
 @ApiTags('AI Chatbot')
 @ApiBearerAuth('access-token')
 @UseGuards(JwtAuthGuard)
+@UseInterceptors(AiMetricsInterceptor)
 @Controller('chat')
 export class AiChatController {
   constructor(private readonly aiChatService: AiChatService) {}

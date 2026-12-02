@@ -19,6 +19,7 @@ import { DatabaseConfig } from '../../config/database.config';
           type: 'postgres',
           url: DatabaseConfig.URL,
           ssl: isSsl ? { rejectUnauthorized: false } : false,
+          autoLoadEntities: true,
           entities: [__dirname + '/../../**/*.entity{.ts,.js}'],
           migrations: [__dirname + '/../../database/migrations/*{.ts,.js}'],
           synchronize: false, // Quản lý cấu trúc DB bằng migration thủ công

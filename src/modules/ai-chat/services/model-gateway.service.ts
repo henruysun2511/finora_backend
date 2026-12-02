@@ -1,6 +1,7 @@
 // src/modules/ai-chat/services/model-gateway.service.ts
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { getAiModelConfig } from '../../../config/ai-model.config';
+import { AiMetricsService } from './ai-metrics.service';
 
 export type ModelErrorKind =
   | 'not_configured'
@@ -40,6 +41,8 @@ export class ModelGatewayService {
   private readonly logger = new Logger(ModelGatewayService.name);
   private consecutiveFailures = 0;
   private openUntil = 0;
+
+  constructor(@Optional() private readonly aiMetrics?: AiMetricsService) {}
 
   isConfigured(): boolean {
     return !!getAiModelConfig().baseUrl;
@@ -235,22 +238,39 @@ export class ModelGatewayService {
     build: () => { headers: Record<string, string>; body: BodyInit },
     options: RequestOptions,
   ): Promise<T> {
+    const startTime = Date.now();
     const cfg = getAiModelConfig();
-    if (!cfg.baseUrl)
+    if (!cfg.baseUrl) {
+      this.aiMetrics?.recordGatewayCall({
+        path,
+        result: 'not_configured',
+        latencyMs: 0,
+        attempts: 0,
+      });
       throw new ModelServiceError(
         'not_configured',
         'AI_MODEL_SERVICE_URL chưa được cấu hình',
       );
-    if (Date.now() < this.openUntil)
+    }
+    if (Date.now() < this.openUntil) {
+      this.aiMetrics?.recordGatewayCall({
+        path,
+        result: 'circuit_open',
+        latencyMs: 0,
+        attempts: 0,
+      });
       throw new ModelServiceError(
         'circuit_open',
         'Model service đang tạm ngắt (circuit open)',
       );
+    }
 
     const attempts = 1 + Math.max(0, options.retries ?? 0);
     let lastError: ModelServiceError | null = null;
+    let actualAttempts = 0;
 
     for (let i = 0; i < attempts; i++) {
+      actualAttempts = i + 1;
       try {
         const result = await this.once<T>(
           cfg.baseUrl + path,
@@ -259,6 +279,22 @@ export class ModelGatewayService {
           options.timeoutMs,
         );
         this.consecutiveFailures = 0;
+        const latencyMs = Date.now() - startTime;
+
+        const usage = (result as any)?.usage;
+        this.aiMetrics?.recordGatewayCall({
+          path,
+          result: 'ok',
+          latencyMs,
+          attempts: actualAttempts,
+          model: usage?.model,
+          promptTokens: usage?.prompt_tokens,
+          outputTokens: usage?.output_tokens,
+          thoughtsTokens: usage?.thoughts_tokens,
+          totalTokens: usage?.total_tokens,
+          geminiCalls: usage?.gemini_calls,
+        });
+
         return result;
       } catch (err) {
         lastError =
@@ -273,12 +309,28 @@ export class ModelGatewayService {
           lastError.kind === 'timeout' ||
           lastError.kind === 'network' ||
           (lastError.kind === 'http' && (lastError.status ?? 500) >= 500);
-        if (!transient) throw lastError;
+        if (!transient) {
+          const latencyMs = Date.now() - startTime;
+          this.aiMetrics?.recordGatewayCall({
+            path,
+            result: lastError.kind,
+            latencyMs,
+            attempts: actualAttempts,
+          });
+          throw lastError;
+        }
         if (i < attempts - 1)
           await new Promise((r) => setTimeout(r, 300 * (i + 1)));
       }
     }
 
+    const latencyMs = Date.now() - startTime;
+    this.aiMetrics?.recordGatewayCall({
+      path,
+      result: lastError!.kind,
+      latencyMs,
+      attempts: actualAttempts,
+    });
     this.registerFailure(path, lastError!);
     throw lastError!;
   }

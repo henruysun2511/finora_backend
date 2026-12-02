@@ -26,6 +26,7 @@ export interface CannedQueryPlan {
     categoryName?: string;
     limit?: number;
     directQuestion?: string;
+    allWallets?: boolean;
   };
   source?: 'llm_agent' | 'rule_fallback';
 }
@@ -55,8 +56,21 @@ const RULE_50_30_20 = [
   'huong thu',
   'tich luy',
   'can doi tai chinh',
-  'co cau chi tieu',
   'needs wants',
+];
+
+const ALL_WALLETS_KEYWORDS = [
+  'tat ca vi',
+  'tat ca cac vi',
+  'cac vi',
+  'toan bo vi',
+  'toan bo cac vi',
+  'toan bo chi tieu',
+  'tong chi tieu',
+  'tat ca tai khoan',
+  'cac tai khoan',
+  'toan bo tai khoan',
+  'tong tai san',
 ];
 
 const SPENDING_HABITS = [
@@ -277,7 +291,8 @@ export class QueryPlannerService {
       fn = CannedQueryFunction.GET_TOP_CATEGORIES;
     else fn = CannedQueryFunction.GET_SPENDING_SUMMARY;
 
-    const params: CannedQueryPlan['params'] = { timeRange };
+    const allWallets = has(ALL_WALLETS_KEYWORDS);
+    const params: CannedQueryPlan['params'] = { timeRange, allWallets };
     const mentioned = categories
       .filter((c) => {
         const cn = normalizeForMatch(c.name);

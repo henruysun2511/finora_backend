@@ -1,5 +1,6 @@
 // src/modules/ai-chat/services/gemini.service.ts
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
+import { AiMetricsService } from './ai-metrics.service';
 
 export interface GeminiMessage {
   role: 'user' | 'model';
@@ -21,10 +22,13 @@ export class GeminiService {
   private readonly logger = new Logger(GeminiService.name);
   private readonly baseUrl = 'https://generativelanguage.googleapis.com/v1beta';
 
+  constructor(@Optional() private readonly aiMetrics?: AiMetricsService) {}
+
   /**
    * Gọi Google Gemini REST API để sinh văn bản / đàm thoại tài chính.
    */
   async generateText(options: GenerateGeminiOptions): Promise<string | null> {
+    const startTime = Date.now();
     const {
       apiKey,
       model = 'gemini-1.5-flash',
@@ -100,13 +104,31 @@ export class GeminiService {
         return null;
       }
 
+      const latencyMs = Date.now() - startTime;
       const json = (await response.json()) as {
         candidates?: Array<{
           content?: {
             parts?: Array<{ text?: string }>;
           };
         }>;
+        usageMetadata?: {
+          promptTokenCount?: number;
+          candidatesTokenCount?: number;
+          thoughtsTokenCount?: number;
+          totalTokenCount?: number;
+        };
       };
+
+      if (json.usageMetadata) {
+        this.aiMetrics?.recordGeminiCall({
+          model: cleanModel,
+          latencyMs,
+          promptTokens: json.usageMetadata.promptTokenCount,
+          outputTokens: json.usageMetadata.candidatesTokenCount,
+          thoughtsTokens: json.usageMetadata.thoughtsTokenCount,
+          totalTokens: json.usageMetadata.totalTokenCount,
+        });
+      }
 
       const candidate = json.candidates?.[0];
       const partText = candidate?.content?.parts?.[0]?.text;
